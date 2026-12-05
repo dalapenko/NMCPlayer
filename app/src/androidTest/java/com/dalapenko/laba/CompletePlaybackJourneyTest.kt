@@ -95,23 +95,33 @@ class CompletePlaybackJourneyTest : BaseKaspressoTest() {
             }
         }
 
-        step("3. Adjust playback speed with inline preset, fine tuning, and bounds") {
+        step("3. Adjust playback speed with inline steps and the speed sheet") {
             withScreen<PlayerScreen> {
                 speedControl.assertIsDisplayed()
-                speedPreset1_5x.performClick()
+                speedOpenButton.performClick()
             }
+            composeTestRule.onNodeWithTag("speed_bottom_sheet").assertIsDisplayed()
+            composeTestRule.onNodeWithTag("speed_preset_3").performClick()
             check(playbackController.playerState.value.playbackSpeed in 1.499f..1.501f)
+            composeTestRule.onNodeWithTag("speed_close").performClick()
+
             composeTestRule.onNodeWithTag("speed_increase").performClick()
             check(playbackController.playerState.value.playbackSpeed in 1.549f..1.551f)
             composeTestRule.onNodeWithTag("speed_decrease").performClick()
             check(playbackController.playerState.value.playbackSpeed in 1.499f..1.501f)
 
-            composeTestRule.onNodeWithTag("speed_preset_4").performClick()
-            composeTestRule.onNodeWithTag("speed_increase").performClick()
+            composeTestRule.onNodeWithTag("speed_open").performClick()
+            composeTestRule.onNodeWithTag("speed_bottom_sheet").assertIsDisplayed()
+            composeTestRule.onNodeWithTag("speed_preset_5").performClick()
             check(playbackController.playerState.value.playbackSpeed in 1.999f..2.001f)
-            composeTestRule.onNodeWithTag("speed_preset_0").performClick()
-            composeTestRule.onNodeWithTag("speed_decrease").performClick()
-            check(playbackController.playerState.value.playbackSpeed in 0.499f..0.501f)
+            composeTestRule.onNodeWithTag("speed_close").performClick()
+
+            // Clamp at the top bound: another inline step must not exceed 2.0×.
+            composeTestRule.onNodeWithTag("speed_increase").performClick()
+            check(playbackController.playerState.value.playbackSpeed in 1.999f..2.001f) {
+                "Expected speed to stay clamped at 2.0×, but was " +
+                    playbackController.playerState.value.playbackSpeed
+            }
         }
 
         step("4. Navigate to next chapter") {

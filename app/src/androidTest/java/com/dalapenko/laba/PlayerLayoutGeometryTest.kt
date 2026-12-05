@@ -121,21 +121,14 @@ class PlayerLayoutGeometryTest : BaseKaspressoTest() {
     }
 
     @Test
-    fun wideOverflowCanScrollToSpeedActionAndOpenItsSheet() {
-        val content = composeTestRule.onNodeWithTag("player_content_bounds").fetchSemanticsNode()
-        val widthDp = with(composeTestRule.density) { content.size.width.toDp() }
-        val heightDp = with(composeTestRule.density) { content.size.height.toDp() }
-        if (widthDp < 720.dp || heightDp >= 200.dp) {
-            android.util.Log.i("PlayerGeometry", "overflow interaction not applicable at ${widthDp}x${heightDp}dp")
-            return
-        }
-
-        val rightColumn = composeTestRule.onNodeWithTag("player_right_column").fetchSemanticsNode()
-        val rightScrollRange = rightColumn.config[SemanticsProperties.VerticalScrollAxisRange].maxValue()
-        check(rightScrollRange > 0f) { "Expected a real right-column overflow, got scroll range $rightScrollRange" }
-
-        composeTestRule.onNodeWithTag("speed_preset_4").performScrollTo()
-        composeTestRule.onNodeWithTag("speed_preset_4").assertIsDisplayed().performClick()
+    fun speedActionOpensItsSheet() {
+        // The preset removal freed 44 dp (152 -> 108), so the old short-viewport overflow
+        // precondition no longer reproducibly holds; the sheet-open path is the retained
+        // coverage.
+        composeTestRule.onNodeWithTag("speed_open").performScrollTo()
+        composeTestRule.onNodeWithTag("speed_open").assertIsDisplayed().performClick()
+        composeTestRule.onNodeWithTag("speed_bottom_sheet").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("speed_preset_5").performClick()
         verify(exactly = 1) { playbackController.setSpeed(2f) }
     }
 

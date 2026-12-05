@@ -11,8 +11,6 @@
     <string name="player_file_position">%1$d of %2$d</string>
     <string name="player_total_progress_info">All material · %1$d%% · %2$s remaining</string>
     <string name="player_active_timer_status">Timer · %1$s</string>
-    <string name="player_speed_value_accessibility">%1$.2f× playback speed</string>
-    <string name="player_speed_selected">Selected</string>
     <string name="cd_close">Close</string>
     <string name="player_close">Close player</string>
 </resources>

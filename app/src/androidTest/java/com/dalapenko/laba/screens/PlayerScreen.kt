@@ -47,10 +47,6 @@ class PlayerScreen(semanticsProvider: SemanticsNodeInteractionsProvider) :
         hasTestTag("speed_control")
     }
 
-    val speedValue: KNode = child {
-        hasTestTag("speed_value")
-    }
-
     val speedSlider: KNode = child {
         hasTestTag("speed_slider")
     }
@@ -63,8 +59,8 @@ class PlayerScreen(semanticsProvider: SemanticsNodeInteractionsProvider) :
         hasTestTag("speed_increase")
     }
 
-    val speedPreset1_5x: KNode = child {
-        hasTestTag("speed_preset_3")
+    val speedOpenButton: KNode = child {
+        hasTestTag("speed_open")
     }
     val totalProgressInfo: KNode = child {
         hasTestTag("total_progress_info")

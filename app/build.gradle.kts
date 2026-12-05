@@ -24,8 +24,8 @@ rootProject.file("local.properties").also { f ->
 // versionCode = major * 10_000 + minor * 100 + patch, so it strictly increases
 // with every release as required by https://developer.android.com/studio/publish/versioning
 val versionMajor = 1
-val versionMinor = 5
-val versionPatch = 2
+val versionMinor = 6
+val versionPatch = 0
 
 android {
     namespace = "com.dalapenko.laba"
