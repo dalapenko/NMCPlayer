@@ -3,12 +3,14 @@
 package com.dalapenko.laba.feature.library
 
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -16,6 +18,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,10 +27,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -45,8 +52,6 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.FilterList
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
@@ -80,6 +85,7 @@ import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -92,8 +98,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
@@ -101,8 +110,11 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.ImeAction
@@ -119,6 +131,7 @@ import com.dalapenko.laba.R
 import com.dalapenko.laba.core.data.BookWithProgress
 import com.dalapenko.laba.ui.components.AppModalBottomSheet
 import com.dalapenko.laba.ui.components.AppModalSheetHandle
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.koin.androidx.compose.koinViewModel
 
@@ -134,6 +147,15 @@ private const val WIDE_LIBRARY_BOOKS_WEIGHT = 0.62f
 private const val EMPTY_COVER_ROTATION_DEGREES = 7f
 
 private const val MODAL_MAX_HEIGHT_FRACTION = 0.82f
+private const val IMPORT_SCAN_SCRIM_ALPHA_LIGHT = 0.44f
+private const val IMPORT_SCAN_SCRIM_ALPHA_DARK = 0.40f
+private const val IMPORT_SUCCESS_SCRIM_ALPHA_LIGHT = 0.08f
+private const val IMPORT_SUCCESS_SCRIM_ALPHA_DARK = 0.16f
+private const val IMPORT_ERROR_SCRIM_ALPHA_LIGHT = 0.16f
+private const val IMPORT_ERROR_SCRIM_ALPHA_DARK = 0.24f
+private const val LIGHT_THEME_MIN_LUMINANCE = 0.5f
+private const val IMPORT_SUCCESS_VISIBLE_MILLIS = 2_500L
+private val IMPORT_CARD_MAX_WIDTH = 320.dp
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Suppress("LongMethod", "CyclomaticComplexMethod")
@@ -146,7 +168,6 @@ fun LibraryScreen(
     val continueBook by viewModel.continueBook.collectAsStateWithLifecycle()
     val books by viewModel.libraryBooks.collectAsStateWithLifecycle()
     val isScanning by viewModel.isScanning.collectAsStateWithLifecycle()
-    val scanningSourceName by viewModel.scanningSourceName.collectAsStateWithLifecycle()
     val isRefreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()
     val scanResult by viewModel.scanResult.collectAsStateWithLifecycle()
     val playbackStatus by viewModel.playbackStatus.collectAsStateWithLifecycle()
@@ -178,7 +199,6 @@ fun LibraryScreen(
         continueBook = continueBook,
         books = books,
         isScanning = isScanning,
-        scanningSourceName = scanningSourceName,
         scanResult = scanResult,
         unavailableBook = unavailableBook,
         isRefreshing = isRefreshing,
@@ -217,7 +237,6 @@ private fun LibraryScreenContent(
     continueBook: ContinueBookUiState?,
     books: List<BookWithProgress>,
     isScanning: Boolean,
-    scanningSourceName: String?,
     scanResult: ScanResult?,
     unavailableBook: BookWithProgress?,
     isRefreshing: Boolean,
@@ -240,59 +259,72 @@ private fun LibraryScreenContent(
 ) {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     var showFabMenu by remember { mutableStateOf(false) }
+    val hideBackgroundFromAccessibility =
+        isScanning || (scanResult != null && scanResult !is ScanResult.Success)
 
-    Scaffold(
-        modifier = Modifier
-            .nestedScroll(scrollBehavior.nestedScrollConnection)
-            .testTag("library_screen"),
-        topBar = {
-            LibraryTopBar(
-                scrollBehavior = scrollBehavior,
-                onSettingsClick = onSettingsClick,
+    Box(Modifier.fillMaxSize()) {
+        Scaffold(
+            modifier = Modifier
+                .nestedScroll(scrollBehavior.nestedScrollConnection)
+                .then(
+                    if (hideBackgroundFromAccessibility) {
+                        Modifier.clearAndSetSemantics { }
+                    } else {
+                        Modifier.testTag("library_screen")
+                    },
+                ),
+            topBar = {
+                LibraryTopBar(
+                    scrollBehavior = scrollBehavior,
+                    onSettingsClick = onSettingsClick,
+                )
+            },
+            snackbarHost = { SnackbarHost(snackbarHostState) },
+            floatingActionButton = {
+                if (books.isNotEmpty()) {
+                    FloatingActionButton(
+                        onClick = { showFabMenu = true },
+                        modifier = Modifier.testTag("fab_add"),
+                    ) {
+                        Icon(
+                            Icons.Default.Add,
+                            contentDescription = stringResource(R.string.library_empty_add_audio),
+                        )
+                    }
+                }
+            },
+        ) { padding ->
+            LibraryListContent(
+                continueBook = continueBook,
+                books = books,
+                isScanning = isScanning,
+                isRefreshing = isRefreshing,
+                playbackStatus = playbackStatus,
+                onBookClick = onBookClick,
+                onTogglePlayPause = onTogglePlayPause,
+                onPrepareAndPlay = onPrepareAndPlay,
+                onUnavailableBookClicked = onUnavailableBookClicked,
+                onResyncAll = onResyncAll,
+                onDeleteRequested = onDeleteRequested,
+                sortOption = sortOption,
+                onSortOptionSelected = onSortOptionSelected,
+                onImportClick = { showFabMenu = true },
+                scaffoldPadding = padding,
             )
-        },
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-        floatingActionButton = {
-            LibraryFabMenuWithPickers(
-                expanded = showFabMenu,
-                fabVisible = books.isNotEmpty(),
-                onExpandChange = { showFabMenu = it },
-                snackbarHostState = snackbarHostState,
-                onFolderPicked = onFolderPicked,
-                onFilePicked = onFilePicked,
-            )
-        },
-    ) { padding ->
-        LibraryListContent(
-            continueBook = continueBook,
-            books = books,
+        }
+        LibraryImportOverlay(
             isScanning = isScanning,
-            isRefreshing = isRefreshing,
-            playbackStatus = playbackStatus,
-            onBookClick = onBookClick,
-            onTogglePlayPause = onTogglePlayPause,
-            onPrepareAndPlay = onPrepareAndPlay,
-            onUnavailableBookClicked = onUnavailableBookClicked,
-            onResyncAll = onResyncAll,
-            onDeleteRequested = onDeleteRequested,
-            sortOption = sortOption,
-            onSortOptionSelected = onSortOptionSelected,
-            onImportClick = { showFabMenu = true },
-            scaffoldPadding = padding,
-        )
-    }
-    if (isScanning || scanResult != null) {
-        LibraryImportOutcomeModal(
-            isScanning = isScanning,
-            sourceName = scanningSourceName,
             result = scanResult,
             onDismiss = onScanResultDismiss,
-            onChooseSource = {
-                onScanResultDismiss()
-                showFabMenu = true
-            },
         )
     }
+    LibraryAddAudioSheetWithPickers(
+        expanded = showFabMenu,
+        onDismiss = { showFabMenu = false },
+        snackbarHostState = snackbarHostState,
+        onFolderPicked = onFolderPicked,
+        onFilePicked = onFilePicked,
+    )
     unavailableBook?.let { book ->
         UnavailableSourceModal(
             book = book,
@@ -303,10 +335,9 @@ private fun LibraryScreenContent(
 }
 
 @Composable
-private fun LibraryFabMenuWithPickers(
+private fun LibraryAddAudioSheetWithPickers(
     expanded: Boolean,
-    fabVisible: Boolean,
-    onExpandChange: (Boolean) -> Unit,
+    onDismiss: () -> Unit,
     snackbarHostState: SnackbarHostState,
     onFolderPicked: (Uri, android.content.ContentResolver, String?) -> Unit,
     onFilePicked: (Uri, android.content.ContentResolver, String?) -> Unit,
@@ -328,23 +359,23 @@ private fun LibraryFabMenuWithPickers(
         }
     }
 
-    LibraryFabMenu(
-        expanded = expanded,
-        fabVisible = fabVisible,
-        onExpandChange = onExpandChange,
-        onAddFolder = {
-            launchSafPickerSafely(
-                launch = { folderPicker.launch(null) },
-                onUnavailable = onPickerUnavailable,
-            )
-        },
-        onAddFile = {
-            launchSafPickerSafely(
-                launch = { filePicker.launch(arrayOf("audio/*")) },
-                onUnavailable = onPickerUnavailable,
-            )
-        },
-    )
+    if (expanded) {
+        LibraryAddAudioSheet(
+            onDismiss = onDismiss,
+            onAddFolder = {
+                launchSafPickerSafely(
+                    launch = { folderPicker.launch(null) },
+                    onUnavailable = onPickerUnavailable,
+                )
+            },
+            onAddFile = {
+                launchSafPickerSafely(
+                    launch = { filePicker.launch(arrayOf("audio/*")) },
+                    onUnavailable = onPickerUnavailable,
+                )
+            },
+        )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -562,150 +593,232 @@ private fun LibraryStateIcon(icon: ImageVector, topSpacing: Dp = 4.dp) {
     }
 }
 
-@Suppress("LongMethod", "CyclomaticComplexMethod") // Import states form one cohesive Compose presentation.
 @Composable
-internal fun LibraryImportOutcomeModal(
+internal fun LibraryImportOverlay(
     isScanning: Boolean,
-    sourceName: String?,
     result: ScanResult?,
     onDismiss: () -> Unit,
-    onChooseSource: () -> Unit,
 ) {
-    ResponsiveLibraryModal(
-        dismissible = !isScanning,
-        onDismiss = onDismiss,
-        testTag = "import_result_sheet",
-    ) { isWide ->
-        val scanProgressDescription = stringResource(R.string.library_scan_in_progress)
-        Column(Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
-            val title = when {
-                isScanning -> stringResource(R.string.library_import_scanning_title)
-                result is ScanResult.Success -> stringResource(R.string.library_import_added_title)
-                result is ScanResult.Empty -> stringResource(R.string.library_import_no_audio_title)
-                result is ScanResult.Duplicate -> stringResource(R.string.library_import_duplicate_title)
-                else -> stringResource(R.string.library_import_permission_title)
-            }
-            val stateIcon = when {
-                isScanning -> Icons.Default.CreateNewFolder
-                result is ScanResult.Success -> Icons.Default.Check
-                result is ScanResult.Empty -> Icons.Default.Search
-                result is ScanResult.Duplicate -> Icons.Default.Info
-                else -> Icons.Default.Folder
-            }
-            LibraryModalHeader(
-                title,
-                if (isScanning) null else onDismiss,
-                bottomSpacing = if (isWide) {
-                    if (result is ScanResult.Success) 8.dp else 12.dp
-                } else {
-                    0.dp
-                },
-                alignTitleToBottom = isWide && result is ScanResult.Success,
-                compact = !isWide,
-                overlayTrailing = !isWide,
-            )
-            LibraryStateIcon(
-                stateIcon,
-                topSpacing = if (isWide) 8.dp else 16.dp,
-            )
-            when {
-                isScanning -> {
-                    Text(
-                        text = sourceName?.let { stringResource(R.string.library_import_scanning_folder, it) }
-                            ?: stringResource(R.string.library_import_scanning_message),
-                        modifier = Modifier.padding(horizontal = 24.dp)
-                            .padding(top = if (isWide) 0.dp else 8.dp)
-                            .testTag("import_outcome_message"),
-                        style = MaterialTheme.typography.bodyLarge,
-                    )
-                    CircularProgressIndicator(
-                        modifier = Modifier
-                            .padding(24.dp)
-                            .align(Alignment.CenterHorizontally)
-                            .semantics {
-                                contentDescription = scanProgressDescription
-                            },
-                    )
+    when {
+        isScanning -> LibraryImportLoading()
+        result is ScanResult.Success -> LibraryImportSuccessCard(result, onDismiss)
+        result != null -> LibraryImportErrorCard(result, onDismiss)
+    }
+}
+
+@Composable
+private fun LibraryImportLoading() {
+    BackHandler { }
+    val label = stringResource(R.string.library_import_scanning_message)
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("import_loading_overlay")
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+                    }
                 }
-                result is ScanResult.Success -> {
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        ImportCardScrim(
+            lightAlpha = IMPORT_SCAN_SCRIM_ALPHA_LIGHT,
+            darkAlpha = IMPORT_SCAN_SCRIM_ALPHA_DARK,
+            blockTouches = false,
+        )
+        Column(
+            modifier = Modifier.semantics(mergeDescendants = true) {
+                liveRegion = LiveRegionMode.Polite
+            },
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            CircularProgressIndicator(
+                modifier = Modifier
+                    .size(44.dp)
+                    .semantics { contentDescription = label },
+            )
+            Spacer(Modifier.height(16.dp))
+            Text(
+                label,
+                modifier = Modifier.testTag("import_loading_label"),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
+    }
+}
+
+@Composable
+private fun themeScrimAlpha(lightAlpha: Float, darkAlpha: Float): Float =
+    if (MaterialTheme.colorScheme.background.luminance() > LIGHT_THEME_MIN_LUMINANCE) {
+        lightAlpha
+    } else {
+        darkAlpha
+    }
+
+@Composable
+private fun ImportCardScrim(lightAlpha: Float, darkAlpha: Float, blockTouches: Boolean) {
+    val alpha = themeScrimAlpha(lightAlpha = lightAlpha, darkAlpha = darkAlpha)
+    val interactionSource = remember { MutableInteractionSource() }
+    val touchBlocker = if (blockTouches) {
+        Modifier
+            .clickable(interactionSource = interactionSource, indication = null, onClick = {})
+            .clearAndSetSemantics { }
+    } else {
+        Modifier
+    }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .windowInsetsPadding(
+                WindowInsets.systemBars.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+            )
+            .background(MaterialTheme.colorScheme.scrim.copy(alpha = alpha))
+            .then(touchBlocker),
+    )
+}
+
+@Composable
+@Suppress("LongMethod") // Icon, title and the real import summary stay together.
+private fun LibraryImportSuccessCard(result: ScanResult.Success, onDismiss: () -> Unit) {
+    DisposableEffect(Unit) {
+        onDispose { onDismiss() }
+    }
+    LaunchedEffect(result) {
+        delay(IMPORT_SUCCESS_VISIBLE_MILLIS)
+        onDismiss()
+    }
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        ImportCardScrim(
+            lightAlpha = IMPORT_SUCCESS_SCRIM_ALPHA_LIGHT,
+            darkAlpha = IMPORT_SUCCESS_SCRIM_ALPHA_DARK,
+            blockTouches = false,
+        )
+        Surface(
+            modifier = Modifier
+                .padding(horizontal = 24.dp)
+                .widthIn(max = IMPORT_CARD_MAX_WIDTH)
+                .testTag("import_result_card"),
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 3.dp,
+            shadowElevation = 6.dp,
+        ) {
+            Row(
+                modifier = Modifier
+                    .padding(horizontal = 20.dp, vertical = 16.dp)
+                    .semantics(mergeDescendants = true) {
+                        liveRegion = LiveRegionMode.Polite
+                    },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    Icons.Default.Check,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(24.dp),
+                )
+                Spacer(Modifier.width(16.dp))
+                Column {
                     Text(
-                        result.title,
-                        modifier = Modifier.padding(horizontal = 24.dp).padding(top = 8.dp)
-                            .testTag("import_file_info"),
+                        stringResource(R.string.library_import_added_title),
                         style = MaterialTheme.typography.titleMedium,
                     )
-                    Row(
-                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp)
-                            .testTag("import_file_counts"),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
+                    Spacer(Modifier.height(2.dp))
+                    val recordCount = pluralStringResource(
+                        R.plurals.library_import_record_count,
+                        result.recordCount,
+                        result.recordCount,
+                    )
+                    val fileCount = pluralStringResource(
+                        R.plurals.library_import_audio_file_count,
+                        result.audioFileCount,
+                        result.audioFileCount,
+                    )
+                    Text(
+                        "$recordCount · $fileCount",
+                        modifier = Modifier.testTag("import_result_summary"),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+@Suppress("LongMethod") // Icon, two text lines and the single dismiss action stay together.
+private fun LibraryImportErrorCard(result: ScanResult, onDismiss: () -> Unit) {
+    val (titleRes, messageRes) = when (result) {
+        ScanResult.Empty ->
+            R.string.library_import_no_audio_title to R.string.library_import_no_audio_message
+        is ScanResult.Duplicate ->
+            R.string.library_import_duplicate_title to R.string.library_import_duplicate_message
+        ScanResult.PermissionError ->
+            R.string.library_import_permission_title to R.string.library_import_permission_message
+        is ScanResult.Success -> error("Success is rendered by LibraryImportSuccessCard")
+    }
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        ImportCardScrim(
+            lightAlpha = IMPORT_ERROR_SCRIM_ALPHA_LIGHT,
+            darkAlpha = IMPORT_ERROR_SCRIM_ALPHA_DARK,
+            blockTouches = true,
+        )
+        Surface(
+            modifier = Modifier
+                .padding(horizontal = 24.dp)
+                .widthIn(max = IMPORT_CARD_MAX_WIDTH)
+                .testTag("import_result_card"),
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 3.dp,
+            shadowElevation = 6.dp,
+        ) {
+            Column(
+                modifier = Modifier.padding(start = 20.dp, top = 16.dp, end = 12.dp, bottom = 8.dp),
+            ) {
+                Row(
+                    modifier = Modifier.semantics(mergeDescendants = true) {
+                        liveRegion = LiveRegionMode.Polite
+                    },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        Icons.Default.Warning,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(24.dp),
+                    )
+                    Spacer(Modifier.width(16.dp))
+                    Column(Modifier.weight(1f)) {
                         Text(
-                            pluralStringResource(
-                                R.plurals.library_import_record_count,
-                                result.recordCount,
-                                result.recordCount,
-                            ),
+                            stringResource(titleRes),
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
                         )
-                        Text(" · ")
+                        Spacer(Modifier.height(2.dp))
                         Text(
-                            pluralStringResource(
-                                R.plurals.library_import_audio_file_count,
-                                result.audioFileCount,
-                                result.audioFileCount,
-                            ),
+                            stringResource(messageRes),
+                            modifier = Modifier.testTag("import_outcome_message"),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    Button(
-                        onClick = onDismiss,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp).testTag("import_result_action"),
-                    ) {
-                        Text(stringResource(R.string.library_import_open))
-                    }
                 }
-                result is ScanResult.Empty -> {
-                    Text(
-                        stringResource(R.string.snackbar_no_audio_files),
-                        modifier = Modifier.padding(horizontal = 24.dp)
-                            .padding(top = if (isWide) 0.dp else 8.dp)
-                            .testTag("import_outcome_message"),
-                        style = MaterialTheme.typography.bodyLarge,
-                    )
-                    Button(
-                        onClick = onChooseSource,
-                        modifier = Modifier.fillMaxWidth().padding(24.dp).testTag("import_result_action"),
-                    ) {
-                        Text(stringResource(R.string.library_import_choose_folder))
-                    }
-                }
-                result is ScanResult.Duplicate -> {
-                    Text(
-                        stringResource(R.string.library_import_duplicate_message, result.sourceName),
-                        modifier = Modifier.padding(horizontal = 24.dp)
-                            .padding(top = if (isWide) 0.dp else 8.dp)
-                            .testTag("import_outcome_message"),
-                        style = MaterialTheme.typography.bodyLarge,
-                    )
-                    Button(
-                        onClick = onDismiss,
-                        modifier = Modifier.fillMaxWidth().padding(24.dp).testTag("import_result_action"),
-                    ) {
-                        Text(stringResource(R.string.library_import_open_library))
-                    }
-                }
-                else -> {
-                    Text(
-                        stringResource(R.string.snackbar_permission_denied),
-                        modifier = Modifier.padding(horizontal = 24.dp)
-                            .padding(top = if (isWide) 0.dp else 8.dp)
-                            .testTag("import_outcome_message"),
-                        style = MaterialTheme.typography.bodyLarge,
-                    )
-                    Button(
-                        onClick = onChooseSource,
-                        modifier = Modifier.fillMaxWidth().padding(24.dp).testTag("import_result_action"),
-                    ) {
-                        Text(stringResource(R.string.library_import_choose_source))
-                    }
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .align(Alignment.End)
+                        .heightIn(min = 40.dp)
+                        .testTag("import_result_dismiss"),
+                ) {
+                    Text(stringResource(R.string.library_import_dismiss))
                 }
             }
         }
@@ -809,71 +922,59 @@ private fun sortOptionLabel(option: LibrarySortOption): String = stringResource(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 @Suppress("LongMethod")
-private fun LibraryFabMenu(
-    expanded: Boolean,
-    fabVisible: Boolean,
-    onExpandChange: (Boolean) -> Unit,
+private fun LibraryAddAudioSheet(
+    onDismiss: () -> Unit,
     onAddFolder: () -> Unit,
     onAddFile: () -> Unit,
 ) {
-    if (fabVisible) {
-        FloatingActionButton(
-            onClick = { onExpandChange(true) },
-            modifier = Modifier.testTag("fab_add"),
+    ResponsiveLibraryModal(
+        onDismiss = onDismiss,
+        testTag = "fab_menu",
+    ) { isWide ->
+        Column(
+            Modifier.fillMaxWidth().padding(
+                top = if (isWide) 16.dp else 0.dp,
+                bottom = 16.dp,
+            ),
         ) {
-            Icon(Icons.Default.Add, contentDescription = stringResource(R.string.library_empty_add_audio))
-        }
-    }
-    if (expanded) {
-        ResponsiveLibraryModal(
-            onDismiss = { onExpandChange(false) },
-            testTag = "fab_menu",
-        ) { isWide ->
+            SheetHeader(
+                stringResource(R.string.library_add_audio_title),
+                onDismiss = onDismiss,
+                compact = !isWide,
+            )
+            LibraryAddAudioOption(
+                icon = Icons.Default.CreateNewFolder,
+                title = stringResource(R.string.menu_add_folder),
+                testTag = "menu_add_folder",
+                onClick = {
+                    onDismiss()
+                    onAddFolder()
+                },
+            )
+            LibraryAddAudioOption(
+                icon = Icons.Default.AudioFile,
+                title = stringResource(R.string.menu_add_file),
+                testTag = "menu_add_file",
+                onClick = {
+                    onDismiss()
+                    onAddFile()
+                },
+            )
+            HorizontalDivider(Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
             Column(
-                Modifier.fillMaxWidth().padding(
-                    top = if (isWide) 16.dp else 0.dp,
-                    bottom = 16.dp,
-                ),
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                SheetHeader(
-                    stringResource(R.string.library_add_audio_title),
-                    onDismiss = { onExpandChange(false) },
-                    compact = !isWide,
+                Text(
+                    stringResource(R.string.library_add_folder_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                LibraryAddAudioOption(
-                    icon = Icons.Default.CreateNewFolder,
-                    title = stringResource(R.string.menu_add_folder),
-                    testTag = "menu_add_folder",
-                    onClick = {
-                        onExpandChange(false)
-                        onAddFolder()
-                    },
+                Text(
+                    stringResource(R.string.library_add_files_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                LibraryAddAudioOption(
-                    icon = Icons.Default.AudioFile,
-                    title = stringResource(R.string.menu_add_file),
-                    testTag = "menu_add_file",
-                    onClick = {
-                        onExpandChange(false)
-                        onAddFile()
-                    },
-                )
-                HorizontalDivider(Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
-                Column(
-                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Text(
-                        stringResource(R.string.library_add_folder_note),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Text(
-                        stringResource(R.string.library_add_files_note),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
             }
         }
     }

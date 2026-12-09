@@ -1,5 +1,7 @@
 package com.dalapenko.laba.feature.library
 
+import android.content.ContentResolver
+import android.net.Uri
 import app.cash.turbine.test
 import com.dalapenko.laba.MainDispatcherRule
 import com.dalapenko.laba.core.data.BookRepository
@@ -19,6 +21,7 @@ import io.mockk.every
 import io.mockk.justRun
 import io.mockk.mockk
 import io.mockk.verify
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -577,5 +580,203 @@ class LibraryViewModelTest {
         assertEquals(4L, vm.continueBook.value?.book?.book?.id)
         assertEquals(ContinueBookStatus.LAST_PLAYED, vm.continueBook.value?.status)
         assertEquals(listOf(4L), vm.libraryBooks.value.map { it.book.id })
+    }
+
+    // ── import (onFolderPicked) ───────────────────────────────────────────────
+
+    private fun scanUri() = mockk<Uri>(relaxed = true)
+
+    private fun grantingResolver() = mockk<ContentResolver>().also { resolver ->
+        justRun { resolver.takePersistableUriPermission(any(), any()) }
+    }
+
+    private fun scannedBook(
+        title: String,
+        rootUri: String,
+        trackCount: Int = 1,
+    ) = ScannedBook(
+        title = title,
+        rootUri = rootUri,
+        tracks = (0 until trackCount).map { index ->
+            ScannedTrack(
+                fileUri = "$rootUri/track-$index.mp3",
+                fileName = "track-$index.mp3",
+                durationMs = 1_000L,
+                sequenceOrder = index,
+            )
+        },
+    )
+
+    @Test
+    fun givenEmptyFolder_whenOnFolderPicked_thenResultIsEmptyAndScanningResets() = runTest {
+        val uri = scanUri()
+        coEvery { mockScanner.scanFolderTree(uri) } returns emptyList()
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        vm.onFolderPicked(uri, grantingResolver(), "Empty folder")
+        advanceUntilIdle()
+
+        assertEquals(ScanResult.Empty, vm.scanResult.value)
+        assertFalse(vm.isScanning.value)
+    }
+
+    @Test
+    fun givenScanInProgress_whenOnFolderPicked_thenIsScanningStaysTrueUntilScanFinishes() = runTest {
+        val uri = scanUri()
+        val scan = CompletableDeferred<List<ScannedBook>>()
+        coEvery { mockScanner.scanFolderTree(uri) } coAnswers { scan.await() }
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        vm.onFolderPicked(uri, grantingResolver(), "Folder")
+        assertTrue(vm.isScanning.value)
+
+        scan.complete(emptyList())
+        advanceUntilIdle()
+
+        assertFalse(vm.isScanning.value)
+        assertEquals(ScanResult.Empty, vm.scanResult.value)
+    }
+
+    @Test
+    fun givenAlreadyImportedFolder_whenOnFolderPicked_thenResultIsDuplicateForSourceName() = runTest {
+        val uri = scanUri()
+        val scanned = scannedBook(title = "Existing", rootUri = "content://test/tree/existing")
+        coEvery { mockScanner.scanFolderTree(uri) } returns listOf(scanned)
+        val book = testBook(id = 1L, title = "Existing", rootFolderUri = scanned.rootUri)
+        every { mockScanner.toBookEntity(scanned) } returns book
+        every { mockScanner.toTrackEntities(scanned) } returns emptyList()
+        coEvery { mockRepository.addBookIfNew(book, emptyList()) } returns null
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        vm.onFolderPicked(uri, grantingResolver(), "My Folder")
+        advanceUntilIdle()
+
+        assertEquals(ScanResult.Duplicate("My Folder"), vm.scanResult.value)
+        assertFalse(vm.isScanning.value)
+    }
+
+    @Test
+    fun givenNewFolder_whenOnFolderPicked_thenResultIsSuccessWithAggregatedCounts() = runTest {
+        val uri = scanUri()
+        val first = scannedBook(title = "First", rootUri = "content://test/tree/first", trackCount = 2)
+        val second = scannedBook(title = "Second", rootUri = "content://test/tree/second", trackCount = 1)
+        coEvery { mockScanner.scanFolderTree(uri) } returns listOf(first, second)
+        val firstBook = testBook(id = 1L, title = "First", rootFolderUri = first.rootUri)
+        val secondBook = testBook(id = 2L, title = "Second", rootFolderUri = second.rootUri)
+        val firstTracks = listOf(testTrack(id = 1L, bookId = 1L), testTrack(id = 2L, bookId = 1L))
+        val secondTracks = listOf(testTrack(id = 3L, bookId = 2L))
+        every { mockScanner.toBookEntity(first) } returns firstBook
+        every { mockScanner.toBookEntity(second) } returns secondBook
+        every { mockScanner.toTrackEntities(first) } returns firstTracks
+        every { mockScanner.toTrackEntities(second) } returns secondTracks
+        coEvery { mockRepository.addBookIfNew(firstBook, firstTracks) } returns 1L
+        coEvery { mockRepository.addBookIfNew(secondBook, secondTracks) } returns 2L
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        vm.onFolderPicked(uri, grantingResolver(), "New folder")
+        advanceUntilIdle()
+
+        assertEquals(
+            ScanResult.Success(title = "First", recordCount = 2, audioFileCount = 3),
+            vm.scanResult.value,
+        )
+        assertFalse(vm.isScanning.value)
+    }
+
+    @Test
+    fun givenPermissionDenied_whenOnFolderPicked_thenResultIsPermissionErrorAndScanningResets() = runTest {
+        val resolver = mockk<ContentResolver>()
+        every { resolver.takePersistableUriPermission(any(), any()) } throws SecurityException("denied")
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        vm.onFolderPicked(scanUri(), resolver, "Denied folder")
+        advanceUntilIdle()
+
+        assertEquals(ScanResult.PermissionError, vm.scanResult.value)
+        assertFalse(vm.isScanning.value)
+        coVerify(exactly = 0) { mockScanner.scanFolderTree(any()) }
+    }
+
+    // ── import (onFilePicked) ─────────────────────────────────────────────────
+
+    @Test
+    fun givenNewFile_whenOnFilePicked_thenResultIsSuccessForScannedTitleAndScanningResets() = runTest {
+        val uri = scanUri()
+        val scanned = scannedBook(
+            title = "File Book",
+            rootUri = "content://test/file/book.mp3",
+            trackCount = 2,
+        )
+        coEvery { mockScanner.scanSingleFile(uri) } returns scanned
+        val book = testBook(id = 1L, title = "File Book", rootFolderUri = scanned.rootUri)
+        val tracks = listOf(testTrack(id = 1L, bookId = 1L), testTrack(id = 2L, bookId = 1L))
+        every { mockScanner.toBookEntity(scanned) } returns book
+        every { mockScanner.toTrackEntities(scanned) } returns tracks
+        coEvery { mockRepository.addBookIfNew(book, tracks) } returns 1L
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        vm.onFilePicked(uri, grantingResolver(), "book.mp3")
+        advanceUntilIdle()
+
+        assertEquals(
+            ScanResult.Success(title = "File Book", recordCount = 1, audioFileCount = 2),
+            vm.scanResult.value,
+        )
+        assertFalse(vm.isScanning.value)
+    }
+
+    @Test
+    fun givenUnresolvableFile_whenOnFilePicked_thenResultIsEmptyAndScanningResets() = runTest {
+        val uri = scanUri()
+        coEvery { mockScanner.scanSingleFile(uri) } returns null
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        vm.onFilePicked(uri, grantingResolver(), "missing.mp3")
+        advanceUntilIdle()
+
+        assertEquals(ScanResult.Empty, vm.scanResult.value)
+        assertFalse(vm.isScanning.value)
+    }
+
+    @Test
+    fun givenAlreadyImportedFile_whenOnFilePicked_thenResultIsDuplicateForSourceName() = runTest {
+        val uri = scanUri()
+        val scanned = scannedBook(title = "Existing", rootUri = "content://test/file/existing.mp3")
+        coEvery { mockScanner.scanSingleFile(uri) } returns scanned
+        val book = testBook(id = 1L, title = "Existing", rootFolderUri = scanned.rootUri)
+        val tracks = listOf(testTrack(id = 1L, bookId = 1L))
+        every { mockScanner.toBookEntity(scanned) } returns book
+        every { mockScanner.toTrackEntities(scanned) } returns tracks
+        coEvery { mockRepository.addBookIfNew(book, tracks) } returns null
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        vm.onFilePicked(uri, grantingResolver(), "existing.mp3")
+        advanceUntilIdle()
+
+        assertEquals(ScanResult.Duplicate("existing.mp3"), vm.scanResult.value)
+        assertFalse(vm.isScanning.value)
+    }
+
+    @Test
+    fun givenPermissionDenied_whenOnFilePicked_thenResultIsPermissionErrorAndScanningResets() = runTest {
+        val resolver = mockk<ContentResolver>()
+        every { resolver.takePersistableUriPermission(any(), any()) } throws SecurityException("denied")
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        vm.onFilePicked(scanUri(), resolver, "denied.mp3")
+        advanceUntilIdle()
+
+        assertEquals(ScanResult.PermissionError, vm.scanResult.value)
+        assertFalse(vm.isScanning.value)
+        coVerify(exactly = 0) { mockScanner.scanSingleFile(any()) }
     }
 }
