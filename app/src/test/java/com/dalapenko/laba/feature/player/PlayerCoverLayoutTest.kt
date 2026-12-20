@@ -70,6 +70,15 @@ class PlayerCoverLayoutTest {
     }
 
     @Test
+    fun wideTextTierFollowsAvailableColumnHeight() {
+        assertEquals(PlayerWideTextTier.TIGHT, playerWideTextTier(272.dp))
+        assertEquals(PlayerWideTextTier.TIGHT, playerWideTextTier(359.dp))
+        assertEquals(PlayerWideTextTier.MID, playerWideTextTier(360.dp))
+        assertEquals(PlayerWideTextTier.MID, playerWideTextTier(499.dp))
+        assertEquals(PlayerWideTextTier.TALL, playerWideTextTier(500.dp))
+    }
+
+    @Test
     fun playerLayoutSwitchesAtWidthBreakpointAndUsesCompactHeightBreakpoint() {
         assertEquals(false to true, playerLayoutBreakpoints(719.dp, 499.dp))
         assertEquals(true to false, playerLayoutBreakpoints(720.dp, 500.dp))

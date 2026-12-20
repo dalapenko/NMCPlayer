@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -51,6 +52,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -68,6 +70,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
@@ -297,28 +301,15 @@ private fun PlayerScaffold(
         Scaffold(
             modifier = Modifier.testTag("player_screen"),
             topBar = {
-                Column {
-                    PlayerTopBar(
-                        onBack = onBack,
-                        onOpenFiles = openFiles,
-                        showFilesAction = showFilesAction,
-                        onShowChapters = { showChapters = true },
-                        onShowSleepTimer = { showSleepTimer = true },
-                        chaptersEnabled = uiState.tracks.size > 1,
-                    )
-                    if (uiState.sleepTimerState.isActive) {
-                        Text(
-                            stringResource(
-                                R.string.player_active_timer_status,
-                                formatTime(uiState.sleepTimerState.remainingMs),
-                            ),
-                            modifier = Modifier.fillMaxWidth().testTag("player_active_timer_status")
-                                .padding(start = 24.dp, end = 24.dp, bottom = 8.dp),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                }
+                PlayerTopBar(
+                    onBack = onBack,
+                    onOpenFiles = openFiles,
+                    showFilesAction = showFilesAction,
+                    onShowChapters = { showChapters = true },
+                    onShowSleepTimer = { showSleepTimer = true },
+                    chaptersEnabled = uiState.tracks.size > 1,
+                    sleepTimerActive = uiState.sleepTimerState.isActive,
+                )
             },
         ) { padding ->
             if (uiState.isLoading || uiState.isInitializing) {
@@ -529,8 +520,10 @@ private fun PlayerTopBar(
     onShowChapters: () -> Unit,
     onShowSleepTimer: () -> Unit,
     chaptersEnabled: Boolean,
+    sleepTimerActive: Boolean,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
+    val timerActiveState = stringResource(R.string.player_timer_active_state)
     TopAppBar(
         title = {
             Text(
@@ -554,11 +547,31 @@ private fun PlayerTopBar(
                     )
                 }
             }
-            IconButton(onClick = onShowSleepTimer, modifier = Modifier.testTag("player_timer_control")) {
-                Icon(
-                    Icons.Outlined.AccessTime,
-                    contentDescription = stringResource(R.string.player_action_timer),
-                )
+            IconButton(
+                onClick = onShowSleepTimer,
+                modifier = Modifier.testTag("player_timer_control").semantics {
+                    if (sleepTimerActive) stateDescription = timerActiveState
+                },
+            ) {
+                Box(Modifier.size(24.dp)) {
+                    Icon(
+                        Icons.Outlined.AccessTime,
+                        contentDescription = stringResource(R.string.player_action_timer),
+                    )
+                    if (sleepTimerActive) {
+                        // Decorative badge, not focusable: the button state description carries the
+                        // meaning. Centered on the AccessTime ring (r = 10 dp, 2 dp inset in the
+                        // 24 dp frame) at 45°: 12 ± 10/√2 = (19.07, 4.93), so the 8 dp dot covers
+                        // the stroke and pokes slightly outside it as part of the icon.
+                        Box(
+                            Modifier.align(Alignment.TopEnd)
+                                .offset(x = (-0.93).dp, y = 0.93.dp)
+                                .size(8.dp)
+                                .background(MaterialTheme.colorScheme.primary, CircleShape)
+                                .testTag("player_timer_active_indicator"),
+                        )
+                    }
+                }
             }
             Box {
                 IconButton(onClick = { menuExpanded = true }, modifier = Modifier.testTag("player_overflow_button")) {
@@ -770,9 +783,8 @@ private fun WidePlayerContent(
 ) {
     BoxWithConstraints(Modifier.fillMaxSize().padding(padding)) {
         val compact = playerLayoutBreakpoints(maxWidth, maxHeight).second
-        val availableHeight = maxHeight
-        val outerSpacing = if (compact) 0.dp else 16.dp
-        val contentAvailableHeight = (availableHeight - outerSpacing).coerceAtLeast(0.dp)
+        val paneHeight = maxHeight
+        val outerSpacing = 16.dp
         val tabletMainPane = tabletLayout
         Box(Modifier.matchParentSize().testTag("player_content_bounds"))
         Row(
@@ -782,86 +794,164 @@ private fun WidePlayerContent(
                 .align(Alignment.TopStart)
                 .padding(
                     start = if (tabletMainPane) 0.dp else 24.dp,
-                    top = if (compact) 0.dp else 8.dp,
                     end = if (tabletMainPane) 60.dp else 24.dp,
-                    bottom = if (compact) 0.dp else 8.dp,
                 ),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(
+            WideBookPane(
+                state = state,
+                actions = actions,
+                compact = compact,
+                availableHeight = paneHeight,
+                outerSpacing = outerSpacing,
                 modifier = Modifier
                     .then(if (tabletMainPane) Modifier.width(424.dp) else Modifier.weight(1f))
                     .fillMaxHeight()
-                    .padding(start = if (tabletMainPane) 68.dp else 0.dp)
-                    .verticalScroll(rememberScrollState())
+                    .padding(
+                        start = if (tabletMainPane) 68.dp else 0.dp,
+                        top = outerSpacing,
+                        bottom = outerSpacing,
+                    )
                     .testTag("player_left_column"),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Layout(
-                    modifier = Modifier.fillMaxWidth().heightIn(min = contentAvailableHeight),
-                    content = {
-                        CoverArt(
-                            state.coverUri,
-                            state.title,
-                            Modifier.testTag("player_cover_art"),
-                        )
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Spacer(Modifier.height(12.dp))
-                            BookInfo(state)
-                            if (state.trackCount > 1) {
-                                Spacer(Modifier.height(if (compact) 4.dp else 12.dp))
-                                BookProgress(
-                                    state,
-                                    Modifier.padding(horizontal = 24.dp),
-                                    compact = compact,
-                                )
-                            }
-                            Spacer(Modifier.height(if (compact) 2.dp else 8.dp))
-                            TrackInfo(state, compact = compact)
-                            Spacer(Modifier.height(if (compact) 2.dp else 8.dp))
-                            ProgressSection(
-                                state,
-                                actions.onSeekChange,
-                                actions.onSeekFinished,
-                                Modifier.padding(horizontal = 16.dp),
-                            )
-                        }
-                    },
-                ) { measurables, constraints ->
-                    val otherContent = measurables[1].measure(
-                        constraints.copy(minWidth = 0, minHeight = 0, maxHeight = Constraints.Infinity),
-                    )
-                    val coverSize = widePlayerArtworkSize(
-                        availableHeight = availableHeight.roundToPx(),
-                        reservedHeight = otherContent.height,
-                        availableWidth = constraints.maxWidth,
-                        maxCoverSize = WIDE_PLAYER_COVER_SIZE.roundToPx(),
-                        outerSpacing = outerSpacing.roundToPx(),
-                    )
-                    val cover = measurables[0].measure(
-                        Constraints.fixed(coverSize.coerceAtLeast(0), coverSize.coerceAtLeast(0)),
-                    )
-                    val contentHeight = cover.height + otherContent.height
-                    val innerHeight = contentAvailableHeight.roundToPx()
-                    val layoutHeight = maxOf(innerHeight, contentHeight, constraints.minHeight)
-                    val top = ((innerHeight - contentHeight) / 2).coerceAtLeast(0)
-                    layout(constraints.maxWidth, layoutHeight) {
-                        cover.placeRelative(centeredPlayerChildX(constraints.maxWidth, cover.width), top)
-                        otherContent.placeRelative(0, top + cover.height)
-                    }
-                }
-            }
+            )
             Spacer(Modifier.width(if (tabletMainPane) 0.dp else 24.dp))
             WidePlayerControls(
                 state = state,
                 actions = actions,
                 compact = compact,
-                availableHeight = contentAvailableHeight,
+                availableHeight = paneHeight,
                 onShowSpeed = onShowSpeed,
                 onSetSpeed = onSetSpeed,
                 modifier = Modifier.weight(1f).testTag("player_right_column"),
             )
         }
+    }
+}
+
+@Composable
+private fun WideBookPane(
+    state: PlaybackDisplayState,
+    actions: TransportActions,
+    compact: Boolean,
+    availableHeight: Dp,
+    outerSpacing: Dp,
+    modifier: Modifier,
+) {
+    val contentHeight = (availableHeight - outerSpacing * 2).coerceAtLeast(0.dp)
+    Column(
+        modifier = modifier.verticalScroll(rememberScrollState()),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Layout(
+            modifier = Modifier.fillMaxWidth().heightIn(min = contentHeight),
+            content = {
+                CoverArt(
+                    state.coverUri,
+                    state.title,
+                    Modifier.testTag("player_cover_art"),
+                )
+                WideBookDetails(state, actions, compact, wideBookTextStyles(contentHeight))
+            },
+        ) { measurables, constraints ->
+            val otherContent = measurables[1].measure(
+                constraints.copy(minWidth = 0, minHeight = 0, maxHeight = Constraints.Infinity),
+            )
+            val coverSize = widePlayerArtworkSize(
+                availableHeight = availableHeight.roundToPx(),
+                reservedHeight = otherContent.height,
+                availableWidth = constraints.maxWidth,
+                maxCoverSize = WIDE_PLAYER_COVER_SIZE.roundToPx(),
+                outerSpacing = (outerSpacing * 2).roundToPx(),
+            )
+            val cover = measurables[0].measure(
+                Constraints.fixed(coverSize.coerceAtLeast(0), coverSize.coerceAtLeast(0)),
+            )
+            val blockHeight = cover.height + otherContent.height
+            val innerHeight = contentHeight.roundToPx()
+            val layoutHeight = maxOf(innerHeight, blockHeight, constraints.minHeight)
+            val top = ((innerHeight - blockHeight) / 2).coerceAtLeast(0)
+            layout(constraints.maxWidth, layoutHeight) {
+                cover.placeRelative(centeredPlayerChildX(constraints.maxWidth, cover.width), top)
+                otherContent.placeRelative(0, top + cover.height)
+            }
+        }
+    }
+}
+
+private data class WideBookTextStyles(
+    val title: TextStyle,
+    val titleMaxLines: Int,
+    val secondary: TextStyle,
+    val position: TextStyle,
+    val trackFileName: TextStyle,
+    val coverGap: Dp,
+    val rowGap: Dp,
+)
+
+@Composable
+@ReadOnlyComposable
+private fun wideBookTextStyles(contentHeight: Dp): WideBookTextStyles {
+    val typography = MaterialTheme.typography
+    return when (playerWideTextTier(contentHeight)) {
+        PlayerWideTextTier.TIGHT -> WideBookTextStyles(
+            title = typography.titleMedium,
+            titleMaxLines = 1,
+            secondary = typography.bodySmall,
+            position = typography.labelMedium,
+            trackFileName = typography.bodyMedium,
+            coverGap = 8.dp,
+            rowGap = 4.dp,
+        )
+        PlayerWideTextTier.MID -> WideBookTextStyles(
+            title = typography.titleLarge,
+            titleMaxLines = 2,
+            secondary = typography.bodyMedium,
+            position = typography.labelLarge,
+            trackFileName = typography.titleMedium,
+            coverGap = 8.dp,
+            rowGap = 8.dp,
+        )
+        PlayerWideTextTier.TALL -> WideBookTextStyles(
+            title = typography.headlineSmall,
+            titleMaxLines = 2,
+            secondary = typography.bodyMedium,
+            position = typography.labelLarge,
+            trackFileName = typography.titleMedium,
+            coverGap = 12.dp,
+            rowGap = 8.dp,
+        )
+    }
+}
+
+@Composable
+private fun WideBookDetails(
+    state: PlaybackDisplayState,
+    actions: TransportActions,
+    compact: Boolean,
+    styles: WideBookTextStyles,
+) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Spacer(Modifier.height(styles.coverGap))
+        BookInfo(state, styles.title, styles.titleMaxLines, styles.secondary)
+        Spacer(Modifier.height(styles.rowGap))
+        if (state.trackCount > 1) {
+            BookProgress(
+                state,
+                Modifier.padding(horizontal = 16.dp),
+                textStyle = styles.secondary,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+            )
+            Spacer(Modifier.height(styles.rowGap))
+        }
+        TrackInfo(state, compact, styles.position, styles.trackFileName)
+        Spacer(Modifier.height(styles.rowGap))
+        ProgressSection(
+            state,
+            actions.onSeekChange,
+            actions.onSeekFinished,
+            Modifier.padding(horizontal = 16.dp),
+        )
     }
 }
 
@@ -893,20 +983,25 @@ private fun WidePlayerControls(
 }
 
 @Composable
-private fun BookInfo(state: PlaybackDisplayState) {
+private fun BookInfo(
+    state: PlaybackDisplayState,
+    titleStyle: TextStyle = MaterialTheme.typography.headlineSmall,
+    titleMaxLines: Int = 2,
+    authorStyle: TextStyle = MaterialTheme.typography.bodyMedium,
+) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
             text = state.title,
-            style = MaterialTheme.typography.headlineSmall,
+            style = titleStyle,
             textAlign = TextAlign.Center,
-            maxLines = 2,
+            maxLines = titleMaxLines,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.testTag("player_book_name"),
         )
         state.author?.takeIf(String::isNotBlank)?.let {
             Text(
                 it,
-                style = MaterialTheme.typography.bodyMedium,
+                style = authorStyle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
             )
@@ -915,7 +1010,12 @@ private fun BookInfo(state: PlaybackDisplayState) {
 }
 
 @Composable
-private fun TrackInfo(state: PlaybackDisplayState, compact: Boolean = false) {
+private fun TrackInfo(
+    state: PlaybackDisplayState,
+    compact: Boolean = false,
+    positionStyle: TextStyle = MaterialTheme.typography.labelLarge,
+    fileStyle: TextStyle = MaterialTheme.typography.titleMedium,
+) {
     val position = stringResource(R.string.player_file_position, state.trackNumber, state.trackCount)
     if (compact) {
         Row(
@@ -927,14 +1027,15 @@ private fun TrackInfo(state: PlaybackDisplayState, compact: Boolean = false) {
                 Text(
                     position,
                     modifier = Modifier.testTag("player_file_position"),
-                    style = MaterialTheme.typography.labelLarge,
+                    style = positionStyle,
                     color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
                 )
             }
             Text(
                 state.trackFileName.orEmpty(),
                 modifier = Modifier.weight(1f).testTag("player_track_file_name"),
-                style = MaterialTheme.typography.titleMedium,
+                style = fileStyle,
                 textAlign = TextAlign.End,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -949,14 +1050,15 @@ private fun TrackInfo(state: PlaybackDisplayState, compact: Boolean = false) {
                 Text(
                     position,
                     modifier = Modifier.testTag("player_file_position"),
-                    style = MaterialTheme.typography.labelLarge,
+                    style = positionStyle,
                     color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
                 )
             }
             Text(
                 state.trackFileName.orEmpty(),
                 modifier = Modifier.testTag("player_track_file_name"),
-                style = MaterialTheme.typography.titleMedium,
+                style = fileStyle,
                 textAlign = TextAlign.Center,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -1087,9 +1189,10 @@ private fun TransportIconButton(
 private fun BookProgress(
     state: PlaybackDisplayState,
     modifier: Modifier = Modifier,
-    compact: Boolean = false,
+    textStyle: TextStyle = MaterialTheme.typography.bodyMedium,
+    textAlign: TextAlign = TextAlign.Start,
+    maxLines: Int = Int.MAX_VALUE,
 ) {
-    val textStyle = if (compact) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium
     Text(
         stringResource(
             R.string.player_total_progress_info,
@@ -1097,6 +1200,9 @@ private fun BookProgress(
             formatTime(state.remainingMs),
         ),
         style = textStyle,
+        textAlign = textAlign,
+        maxLines = maxLines,
+        overflow = TextOverflow.Ellipsis,
         modifier = modifier.fillMaxWidth().testTag("total_progress_info"),
     )
 }

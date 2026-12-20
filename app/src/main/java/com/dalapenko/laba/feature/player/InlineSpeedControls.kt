@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -30,18 +31,25 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.dalapenko.laba.R
 
 private const val LIGHT_BACKGROUND_LUMINANCE = 0.5f
 private val LIGHT_STEP_FILL = Color(0xFFEEE7FA)
+
+// «1.25×» at titleMedium measures 41.9 dp at fontScale 1; 42.sp keeps the slot covering the
+// widest value while it scales with the system font (42.dp would break above fontScale ~1.0).
+private val SPEED_VALUE_MIN_WIDTH = 42.sp
 
 @Composable
 internal fun InlineSpeedControls(
@@ -67,7 +75,7 @@ private fun SpeedAdjustmentControl(speed: Float, onSetSpeed: (Float) -> Unit) {
     val stepFill = if (MaterialTheme.colorScheme.background.luminance() < LIGHT_BACKGROUND_LUMINANCE) {
         MaterialTheme.colorScheme.primaryContainer
     } else {
-        // Penpot light circle fill has no matching palette token.
+        // The light-theme step fill has no matching palette token.
         LIGHT_STEP_FILL
     }
     val stepSymbol = MaterialTheme.colorScheme.primary
@@ -107,6 +115,7 @@ private fun SpeedActionButton(speed: Float, onShowSpeed: () -> Unit) {
     val label = stringResource(R.string.player_action_speed)
     val valueText = stringResource(R.string.control_speed_value, formatPlaybackSpeed(speed))
     val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val valueMinWidth = with(LocalDensity.current) { SPEED_VALUE_MIN_WIDTH.toDp() }
     Box(
         modifier = Modifier.height(48.dp)
             .clickable(onClick = onShowSpeed)
@@ -118,37 +127,32 @@ private fun SpeedActionButton(speed: Float, onShowSpeed: () -> Unit) {
         contentAlignment = Alignment.Center,
     ) {
         Surface(
-            modifier = Modifier.height(40.dp),
+            modifier = Modifier.heightIn(min = 40.dp),
             shape = RoundedCornerShape(20.dp),
             color = MaterialTheme.colorScheme.surface,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
         ) {
             Row(
-                modifier = Modifier.fillMaxHeight().widthIn(min = 168.dp)
-                    .padding(start = 16.dp, end = 12.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxHeight().padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = labelColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = valueText,
-                        modifier = Modifier.testTag("speed_value"),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = labelColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = valueText,
+                    modifier = Modifier.widthIn(min = valueMinWidth).testTag("speed_value"),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                     contentDescription = null,

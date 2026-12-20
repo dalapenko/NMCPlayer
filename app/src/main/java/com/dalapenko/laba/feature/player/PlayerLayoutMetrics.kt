@@ -5,6 +5,15 @@ import androidx.compose.ui.unit.dp
 
 internal val PLAYER_WIDE_LAYOUT_MIN_WIDTH = 720.dp
 internal val PLAYER_COMPACT_LAYOUT_MAX_HEIGHT = 500.dp
+internal val PLAYER_WIDE_TIGHT_TEXT_MAX_HEIGHT = 360.dp
+
+internal enum class PlayerWideTextTier { TIGHT, MID, TALL }
+
+internal fun playerWideTextTier(height: Dp): PlayerWideTextTier = when {
+    height < PLAYER_WIDE_TIGHT_TEXT_MAX_HEIGHT -> PlayerWideTextTier.TIGHT
+    height < PLAYER_COMPACT_LAYOUT_MAX_HEIGHT -> PlayerWideTextTier.MID
+    else -> PlayerWideTextTier.TALL
+}
 
 internal data class PlayerArtworkBudget(
     val topSpacing: Int,

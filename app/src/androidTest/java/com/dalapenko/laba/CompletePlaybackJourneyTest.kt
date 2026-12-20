@@ -1,6 +1,8 @@
 package com.dalapenko.laba
 
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
@@ -251,17 +253,23 @@ class CompletePlaybackJourneyTest : BaseKaspressoTest() {
             composeTestRule.onNodeWithTag("sleep_timer_preset_15").performClick()
             composeTestRule.onNodeWithTag("sleep_timer_start_button").performClick()
             flakySafely {
-                composeTestRule.onNodeWithTag("player_active_timer_status")
+                composeTestRule.onNodeWithTag("player_timer_active_indicator", useUnmergedTree = true)
                     .assertIsDisplayed()
             }
+            composeTestRule.onNodeWithTag("player_timer_control")
+                .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.StateDescription))
 
             composeTestRule.onNodeWithTag("player_timer_control").performClick()
             composeTestRule.onNodeWithTag("sleep_timer_cancel_button").performClick()
             flakySafely {
                 check(
-                    composeTestRule.onAllNodesWithTag("player_active_timer_status")
+                    composeTestRule.onAllNodesWithTag("player_timer_active_indicator", useUnmergedTree = true)
                         .fetchSemanticsNodes().isEmpty(),
-                ) { "Expected active timer status to disappear after cancellation" }
+                ) { "Expected active timer indicator to disappear after cancellation" }
+            }
+            flakySafely {
+                composeTestRule.onNodeWithTag("player_timer_control")
+                    .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
             }
         }
 
