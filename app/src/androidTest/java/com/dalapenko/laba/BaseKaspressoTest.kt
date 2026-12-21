@@ -9,11 +9,15 @@ import com.dalapenko.laba.core.database.dao.ProgressDao
 import com.dalapenko.laba.core.database.dao.TrackDao
 import com.dalapenko.laba.core.database.entity.ProgressEntity
 import com.dalapenko.laba.core.media.PlaybackController
+import com.dalapenko.laba.core.media.PlayerState
+import com.dalapenko.laba.di.initialTestPlayerState
 import com.dalapenko.laba.feature.settings.SettingsRepository
 import com.kaspersky.components.composesupport.config.withComposeSupport
 import com.kaspersky.kaspresso.kaspresso.Kaspresso
 import com.kaspersky.kaspresso.testcases.api.testcase.TestCase
 import io.github.kakaocup.compose.node.element.ComposeScreen
+import io.mockk.clearMocks
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Before
@@ -101,6 +105,12 @@ abstract class BaseKaspressoTest : TestCase(
                 "Check that testPlaybackModule is loaded after mediaModule in TestLabaApp."
             )
         }
+
+        // The controller is a process-wide singleton: drop calls and state left by earlier tests.
+        // answers = false keeps the every { ... } stubs installed by TestPlaybackModule.
+        clearMocks(playbackController, answers = false)
+        @Suppress("UNCHECKED_CAST")
+        (playbackController.playerState as MutableStateFlow<PlayerState>).value = initialTestPlayerState
 
         android.util.Log.d("TEST_MOCK_VERIFY", "✓ MockK PlaybackController verified: $controllerToString")
     }

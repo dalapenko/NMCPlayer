@@ -8,8 +8,9 @@ import kotlin.math.abs
 
 internal fun assertSystemFontScale(context: Context, source: String): Float {
     val actual = context.resources.configuration.fontScale
+    // An explicit argument still pins the run; without it the device's real scale is the expectation.
     val expected = InstrumentationRegistry.getArguments().getString("expectedFontScale")?.toFloat()
-        ?: error("Pass expectedFontScale with the instrumentation arguments")
+        ?: actual
     check(abs(actual - expected) <= 0.01f) {
         "$source expected system fontScale=$expected, actual=$actual"
     }

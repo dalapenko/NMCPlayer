@@ -1,21 +1,50 @@
 package com.dalapenko.laba
 
-import androidx.compose.ui.test.assertIsDisplayed
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.DeviceConfigurationOverride
+import androidx.compose.ui.test.ForcedSize
 import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
-import androidx.test.filters.LargeTest
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.navigation3.runtime.rememberNavBackStack
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.filters.LargeTest
+import com.dalapenko.laba.core.database.AppDatabase
+import com.dalapenko.laba.core.database.dao.BookDao
+import com.dalapenko.laba.core.database.dao.TrackDao
+import com.dalapenko.laba.navigation.AppNavHost
+import com.dalapenko.laba.navigation.Library
+import com.dalapenko.laba.ui.theme.LabaTheme
 import kotlinx.coroutines.runBlocking
+import org.junit.After
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.koin.test.KoinTest
+import org.koin.test.inject
 
 @LargeTest
-class PlayerFilesPaneTest : BaseKaspressoTest() {
+@RunWith(AndroidJUnit4::class)
+class PlayerFilesPaneTest : KoinTest {
     private val book = TestFixtures.threeChapterBook()
+
+    private val bookDao: BookDao by inject()
+    private val trackDao: TrackDao by inject()
+    private val database: AppDatabase by inject()
+
+    @get:Rule
+    val composeTestRule = createAndroidComposeRule<ComponentActivity>()
 
     @Before
     fun setupTestData() {
@@ -23,12 +52,28 @@ class PlayerFilesPaneTest : BaseKaspressoTest() {
             bookDao.insert(book.bookEntity)
             trackDao.insertAll(book.trackEntities)
         }
-        launchActivity()
+    }
+
+    @After
+    fun tearDown() {
+        database.clearAllTables()
     }
 
     @Test
     fun multiTrackBookOpensFilesPaneAndCloseReturnsToPlayer() {
-        composeTestRule.onRoot().assertWidthIsAtLeast(1200.dp)
+        composeTestRule.setContent {
+            LabaTheme {
+                // Force a tablet-width window so the supporting Files pane is exercised on any device.
+                DeviceConfigurationOverride(
+                    DeviceConfigurationOverride.ForcedSize(DpSize(width = 1400.dp, height = 900.dp)),
+                ) {
+                    Box(Modifier.fillMaxSize().testTag("forced_window")) {
+                        AppNavHost(rememberNavBackStack(Library))
+                    }
+                }
+            }
+        }
+        composeTestRule.onNodeWithTag("forced_window").assertWidthIsAtLeast(1200.dp)
 
         composeTestRule.onNodeWithTag("book_card_${book.bookEntity.id}").performClick()
 

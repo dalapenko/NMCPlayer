@@ -20,6 +20,19 @@ import org.koin.dsl.module
  * Uses MockK Android for mocking the final PlaybackController class.
  * Replaces the production PlaybackController module.
  */
+/**
+ * Starting player state shared by the mock singleton and [BaseKaspressoTest]'s per-test reset.
+ * The mock is process-wide, so tests must restore this before each test.
+ */
+internal val initialTestPlayerState = PlayerState(
+    isPlaying = false,
+    currentPositionMs = 0L,
+    durationMs = 180_000L, // 3 minutes default
+    playbackSpeed = 1.0f,
+    currentMediaItemIndex = 0,
+    isReady = true,
+)
+
 val testPlaybackModule = module {
     single<PlaybackController> {
         android.util.Log.d("TEST_MOCK_CREATION", "==== Creating MOCKED PlaybackController ====")
@@ -32,16 +45,7 @@ val testPlaybackModule = module {
 
         // Create mutable state flows that we can update in tests
         val currentBookIdFlow = MutableStateFlow<Long?>(null)
-        val playerStateFlow = MutableStateFlow(
-            PlayerState(
-                isPlaying = false,
-                currentPositionMs = 0L,
-                durationMs = 180_000L, // 3 minutes default
-                playbackSpeed = 1.0f,
-                currentMediaItemIndex = 0,
-                isReady = true
-            )
-        )
+        val playerStateFlow = MutableStateFlow(initialTestPlayerState)
         val playbackErrorFlow = MutableSharedFlow<PlaybackError>(extraBufferCapacity = 1)
 
         // Mock the flow properties
