@@ -173,8 +173,6 @@ class LibraryViewModel(
     val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
 
     private val _scanResult = MutableStateFlow<ScanResult?>(null)
-    private val _scanningSourceName = MutableStateFlow<String?>(null)
-    val scanningSourceName: StateFlow<String?> = _scanningSourceName.asStateFlow()
     val scanResult: StateFlow<ScanResult?> = _scanResult.asStateFlow()
 
     init {
@@ -252,7 +250,6 @@ class LibraryViewModel(
     fun onFolderPicked(uri: Uri, contentResolver: ContentResolver, sourceName: String? = null) {
         viewModelScope.launch {
             _scanResult.value = null
-            _scanningSourceName.value = sourceName
             _isScanning.value = true
             try {
                 contentResolver.acquireUriPermission(uri)
@@ -262,7 +259,6 @@ class LibraryViewModel(
                 } else {
                     var addedCount = 0
                     var addedAudioFileCount = 0
-                    var firstAddedTitle: String? = null
                     for (scanned in scannedBooks) {
                         val book = scanner.toBookEntity(scanned)
                         val tracks = scanner.toTrackEntities(scanned)
@@ -270,13 +266,11 @@ class LibraryViewModel(
                         if (id != null) {
                             addedCount++
                             addedAudioFileCount += tracks.size
-                            if (firstAddedTitle == null) firstAddedTitle = book.title
                         }
                     }
                     _scanResult.value = when {
                         addedCount == 0 -> ScanResult.Duplicate(sourceName ?: scannedBooks.first().title)
                         else -> ScanResult.Success(
-                            title = firstAddedTitle ?: scannedBooks.first().title,
                             recordCount = addedCount,
                             audioFileCount = addedAudioFileCount,
                         )
@@ -286,7 +280,6 @@ class LibraryViewModel(
                 _scanResult.value = ScanResult.PermissionError
             } finally {
                 _isScanning.value = false
-                _scanningSourceName.value = null
             }
         }
     }
@@ -294,7 +287,6 @@ class LibraryViewModel(
     fun onFilePicked(uri: Uri, contentResolver: ContentResolver, sourceName: String? = null) {
         viewModelScope.launch {
             _scanResult.value = null
-            _scanningSourceName.value = sourceName
             _isScanning.value = true
             try {
                 contentResolver.acquireUriPermission(uri)
@@ -306,7 +298,7 @@ class LibraryViewModel(
                     val tracks = scanner.toTrackEntities(scanned)
                     val id = repository.addBookIfNew(book, tracks)
                     _scanResult.value = if (id != null) {
-                        ScanResult.Success(scanned.title, audioFileCount = tracks.size)
+                        ScanResult.Success(audioFileCount = tracks.size)
                     } else {
                         ScanResult.Duplicate(sourceName ?: scanned.title)
                     }
@@ -315,7 +307,6 @@ class LibraryViewModel(
                 _scanResult.value = ScanResult.PermissionError
             } finally {
                 _isScanning.value = false
-                _scanningSourceName.value = null
             }
         }
     }
@@ -395,7 +386,7 @@ sealed interface LibraryEvent {
 }
 
 sealed interface ScanResult {
-    data class Success(val title: String, val recordCount: Int = 1, val audioFileCount: Int = 0) : ScanResult
+    data class Success(val recordCount: Int = 1, val audioFileCount: Int = 0) : ScanResult
     data object Empty : ScanResult
     data class Duplicate(val sourceName: String) : ScanResult
     data object PermissionError : ScanResult

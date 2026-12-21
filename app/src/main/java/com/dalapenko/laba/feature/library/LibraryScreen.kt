@@ -752,6 +752,7 @@ private fun LibraryImportSuccessCard(result: ScanResult.Success, onDismiss: () -
 @Composable
 @Suppress("LongMethod") // Icon, two text lines and the single dismiss action stay together.
 private fun LibraryImportErrorCard(result: ScanResult, onDismiss: () -> Unit) {
+    // Success is rendered by LibraryImportSuccessCard. Unknown subtypes render nothing instead of crashing.
     val (titleRes, messageRes) = when (result) {
         ScanResult.Empty ->
             R.string.library_import_no_audio_title to R.string.library_import_no_audio_message
@@ -759,7 +760,7 @@ private fun LibraryImportErrorCard(result: ScanResult, onDismiss: () -> Unit) {
             R.string.library_import_duplicate_title to R.string.library_import_duplicate_message
         ScanResult.PermissionError ->
             R.string.library_import_permission_title to R.string.library_import_permission_message
-        is ScanResult.Success -> error("Success is rendered by LibraryImportSuccessCard")
+        else -> return
     }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         ImportCardScrim(

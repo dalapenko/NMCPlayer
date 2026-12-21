@@ -53,11 +53,7 @@ class LibraryImportOutcomeTest {
             LabaTheme {
                 LibraryImportOverlay(
                     isScanning = false,
-                    result = ScanResult.Success(
-                        title = "Imported book",
-                        recordCount = 2,
-                        audioFileCount = 12,
-                    ),
+                    result = ScanResult.Success(recordCount = 2, audioFileCount = 12),
                     onDismiss = {},
                 )
             }
@@ -99,7 +95,7 @@ class LibraryImportOutcomeTest {
     fun successOutcomeAutoHidesAfterVisibleWindow() {
         composeTestRule.mainClock.autoAdvance = false
         var result by mutableStateOf<ScanResult?>(
-            ScanResult.Success(title = "Imported book", recordCount = 1, audioFileCount = 2),
+            ScanResult.Success(recordCount = 1, audioFileCount = 2),
         )
         composeTestRule.setContent {
             LabaTheme {
@@ -187,7 +183,7 @@ class LibraryImportOutcomeTest {
         composeTestRule.onNodeWithText(permissionTitle).assertIsDisplayed()
         composeTestRule.onNodeWithText(duplicateTitle).assertDoesNotExist()
 
-        result = ScanResult.Success(title = "Imported book", recordCount = 1, audioFileCount = 2)
+        result = ScanResult.Success(recordCount = 1, audioFileCount = 2)
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText(addedTitle).assertIsDisplayed()
         composeTestRule.onNodeWithText(permissionTitle).assertDoesNotExist()

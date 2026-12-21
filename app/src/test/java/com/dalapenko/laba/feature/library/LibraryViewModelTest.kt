@@ -681,7 +681,7 @@ class LibraryViewModelTest {
         advanceUntilIdle()
 
         assertEquals(
-            ScanResult.Success(title = "First", recordCount = 2, audioFileCount = 3),
+            ScanResult.Success(recordCount = 2, audioFileCount = 3),
             vm.scanResult.value,
         )
         assertFalse(vm.isScanning.value)
@@ -725,7 +725,7 @@ class LibraryViewModelTest {
         advanceUntilIdle()
 
         assertEquals(
-            ScanResult.Success(title = "File Book", recordCount = 1, audioFileCount = 2),
+            ScanResult.Success(recordCount = 1, audioFileCount = 2),
             vm.scanResult.value,
         )
         assertFalse(vm.isScanning.value)

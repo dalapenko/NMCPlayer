@@ -819,10 +819,11 @@ private fun WidePlayerContent(
                 state = state,
                 actions = actions,
                 compact = compact,
-                availableHeight = paneHeight,
+                availableHeight = (paneHeight - outerSpacing * 2).coerceAtLeast(0.dp),
                 onShowSpeed = onShowSpeed,
                 onSetSpeed = onSetSpeed,
-                modifier = Modifier.weight(1f).testTag("player_right_column"),
+                modifier = Modifier.weight(1f).padding(vertical = outerSpacing)
+                    .testTag("player_right_column"),
             )
         }
     }
